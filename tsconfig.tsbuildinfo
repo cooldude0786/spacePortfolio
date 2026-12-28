@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/components/planetdrawer.tsx","./src/components/polaroidart.tsx","./src/components/preloader.tsx","./src/data/portfolio.ts","./src/webgl/bigbangengine.ts"],"version":"5.9.3"}
