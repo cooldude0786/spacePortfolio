@@ -4,7 +4,7 @@
 
 @layer base {
   :root {
-    --void-black: #030305;
+    --void-black: #020208;
     --smoked-obsidian: #0a0b0f;
     --bone-white: #f4f4f6;
     --ash-grey: #71717a;
@@ -12,14 +12,14 @@
   }
 
   html {
-    background-color: #030305;
+    background-color: #020208;
     color: #f4f4f6;
     font-family: 'Space Grotesk', system-ui, -apple-system, sans-serif;
     overflow-x: hidden;
   }
 
   body {
-    background-color: #030305;
+    background-color: #020208;
     margin: 0;
     padding: 0;
     overflow-x: hidden;
@@ -38,12 +38,7 @@
   font-family: 'JetBrains Mono', ui-monospace, monospace;
 }
 
-/* Subtle cinematic film grain overlay */
-.film-grain {
-  background-image: radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 0);
-  background-size: 3px 3px;
-  pointer-events: none;
-}
+/* Film grain removed to keep dark deep-space glow completely clean */
 
 /* Frosted dark obsidian glass card */
 .obsidian-glass {

@@ -1,1 +1,1 @@
-{"root":["./src/app.tsx","./src/main.tsx","./src/components/planetdrawer.tsx","./src/components/polaroidart.tsx","./src/components/preloader.tsx","./src/data/portfolio.ts","./src/webgl/bigbangengine.ts"],"version":"5.9.3"}
+{"root":["./src/app.tsx","./src/main.tsx","./src/components/galaxyexplorer.tsx","./src/components/polaroidart.tsx","./src/components/preloader.tsx","./src/data/portfolio.ts","./src/utils/hudlayout.ts","./src/webgl/bigbangengine.ts","./src/webgl/deepspacebackdrop.ts","./src/webgl/galaxyfield.ts","./src/webgl/photoscannedmaterials.ts"],"version":"5.9.3"}
