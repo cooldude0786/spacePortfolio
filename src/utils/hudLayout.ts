@@ -97,7 +97,7 @@ export function computeTelemetryCallouts(
   const cy = items.reduce((sum, i) => sum + i.y, 0) / items.length;
 
   const isCompact = viewportW < 700;
-  const marginX = isCompact ? 12 : 24;
+  const marginX = isCompact ? 14 : 30;
   const topSafe = isCompact ? 64 : 78;
   const bottomSafe = isCompact ? viewportH - 72 : viewportH - 86;
 

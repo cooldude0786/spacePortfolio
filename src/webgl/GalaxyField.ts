@@ -61,7 +61,7 @@ const galaxyStarVertexShader = /* glsl */ `
     gl_Position = projectionMatrix * mvPos;
 
     float dist = max(-mvPos.z, 2.5);
-    gl_PointSize = clamp(aSize * uPixelRatio * (34.0 / dist), 1.0, 14.0);
+    gl_PointSize = clamp(aSize * uPixelRatio * (27.0 / dist), 0.85, 9.5);
 
     vColor = aColor;
     vAlpha = aBrightness * uFormation * uVisibility;
@@ -133,7 +133,7 @@ const galaxyGasDustVertexShader = /* glsl */ `
     gl_Position = projectionMatrix * mvPos;
 
     float dist = max(-mvPos.z, 3.0);
-    gl_PointSize = clamp(aSize * uPixelRatio * (34.0 / dist), 1.5, 26.0);
+    gl_PointSize = clamp(aSize * uPixelRatio * (38.0 / dist), 2.0, 48.0);
 
     vColor = aColor;
     vAlpha = aAlpha * uFormation * uVisibility;
@@ -150,7 +150,7 @@ const galaxyGasDustFragmentShader = /* glsl */ `
     float d = length(uv);
     if (d >= 0.49) discard;
 
-    float soft = exp(-d * d * 10.5) * smoothstep(0.49, 0.12, d);
+    float soft = exp(-d * d * 9.0) * smoothstep(0.49, 0.08, d);
     gl_FragColor = vec4(vColor, soft * vAlpha);
   }
 `;
@@ -182,8 +182,10 @@ export class GalaxyField {
 
   private starGeo!: THREE.BufferGeometry;
   private starMat!: THREE.ShaderMaterial;
-  private gasDustGeo!: THREE.BufferGeometry;
-  private gasDustMat!: THREE.ShaderMaterial;
+  private gasGlowGeo!: THREE.BufferGeometry;
+  private gasGlowMat!: THREE.ShaderMaterial;
+  private dustGeo!: THREE.BufferGeometry;
+  private dustMat!: THREE.ShaderMaterial;
 
   constructor(specs: GalaxyFieldSpec[], isMobile: boolean) {
     this.group = new THREE.Group();
@@ -259,84 +261,84 @@ export class GalaxyField {
         let ptBright = 0.5;
 
         if (spec.morphology === 'elliptical') {
-          // 3D Plummer / Hernquist spheroid dominated by old warm K/M stars
+          // 3D Hernquist / de Vaucouleurs spheroid with bright concentrated warm core
           const u = rand();
-          const r = spec.radius * 0.72 * Math.pow(u, 1.85);
+          const r = spec.radius * 0.78 * Math.pow(u, 2.35);
           const theta = rand() * Math.PI * 2;
           const phi = Math.acos(2 * rand() - 1);
-          lx = r * Math.sin(phi) * Math.cos(theta) * 1.25;
-          ly = r * Math.sin(phi) * Math.sin(theta) * 0.72;
-          lz = r * Math.cos(phi) * 0.95;
+          lx = r * Math.sin(phi) * Math.cos(theta) * 1.32;
+          ly = r * Math.sin(phi) * Math.sin(theta) * 0.68;
+          lz = r * Math.cos(phi) * 0.96;
           rNorm = Math.min(1, r / spec.radius);
 
-          col.copy(warmOld).lerp(amberBulge, rNorm * 0.5 + rand() * 0.25);
-          if (rand() < 0.15) col.lerp(whiteStar, 0.5);
-          ptSize = 0.7 + Math.pow(rand(), 2.4) * 1.7;
-          ptBright = (1.0 - rNorm * 0.6) * (0.32 + rand() * 0.48);
+          col.copy(warmOld).lerp(amberBulge, rNorm * 0.55 + rand() * 0.25);
+          if (rand() < 0.22) col.lerp(whiteStar, 0.55);
+          ptSize = 0.5 + Math.pow(rand(), 2.4) * 1.35;
+          ptBright = (1.0 - rNorm * 0.68) * (0.34 + rand() * 0.48);
         } else if (spec.morphology === 'irregular') {
           // Asymmetric starburst clumps + tidal filaments + pink H-II nurseries
           const p = rand();
-          if (p < 0.62) {
+          if (p < 0.66) {
             const c = clumps[Math.floor(rand() * clumps.length)];
-            lx = c.x + gaussian(rand) * c.spread;
-            ly = c.y + gaussian(rand) * (c.spread * 0.42);
-            lz = c.z + gaussian(rand) * c.spread;
+            lx = c.x + gaussian(rand) * c.spread * 0.78;
+            ly = c.y + gaussian(rand) * (c.spread * 0.32);
+            lz = c.z + gaussian(rand) * c.spread * 0.78;
             rNorm = Math.min(1, Math.hypot(lx, lz) / spec.radius);
 
             if (c.isHII && rand() < 0.55) {
               col.copy(hIIPink).lerp(hIIRose, rand());
-              ptSize = 1.2 + rand() * 2.1;
-              ptBright = 0.5 + rand() * 0.45;
+              ptSize = 0.85 + rand() * 1.45;
+              ptBright = 0.52 + rand() * 0.42;
             } else {
               col.copy(armCol).lerp(whiteStar, rand() * 0.5);
-              ptSize = 0.7 + Math.pow(rand(), 2.0) * 1.8;
-              ptBright = 0.35 + rand() * 0.55;
+              ptSize = 0.5 + Math.pow(rand(), 2.1) * 1.35;
+              ptBright = 0.36 + rand() * 0.52;
             }
           } else {
             // Diffuse underlying irregular halo
             const ang = rand() * Math.PI * 2;
             const r = Math.pow(rand(), 0.9) * spec.radius;
-            lx = Math.cos(ang) * r + gaussian(rand) * 0.6;
-            ly = gaussian(rand) * (spec.radius * 0.16);
-            lz = Math.sin(ang) * r * 0.8 + gaussian(rand) * 0.6;
+            lx = Math.cos(ang) * r + gaussian(rand) * 0.55;
+            ly = gaussian(rand) * (spec.radius * 0.14);
+            lz = Math.sin(ang) * r * 0.8 + gaussian(rand) * 0.55;
             rNorm = Math.min(1, r / spec.radius);
             col.copy(coreCol).lerp(armCol, rNorm);
-            ptSize = 0.6 + rand() * 1.3;
-            ptBright = 0.22 + rand() * 0.35;
+            ptSize = 0.45 + rand() * 0.95;
+            ptBright = 0.22 + rand() * 0.32;
           }
         } else {
           // Grand-Design Spiral OR Barred Spiral
           const isBarred = spec.morphology === 'barred';
           const role = rand();
 
-          if (role < 0.22) {
-            // Central 3D Bulge (warm old blackbody stars)
-            const r = Math.pow(rand(), 2.1) * spec.radius * 0.26;
+          if (role < 0.24) {
+            // Central 3D Bulge (radiant old blackbody stars)
+            const r = Math.pow(rand(), 2.25) * spec.radius * 0.24;
             const theta = rand() * Math.PI * 2;
             const phi = Math.acos(2 * rand() - 1);
-            lx = r * Math.sin(phi) * Math.cos(theta) * (isBarred ? 1.45 : 1.05);
-            ly = r * Math.sin(phi) * Math.sin(theta) * 0.58;
+            lx = r * Math.sin(phi) * Math.cos(theta) * (isBarred ? 1.48 : 1.08);
+            ly = r * Math.sin(phi) * Math.sin(theta) * 0.52;
             lz = r * Math.cos(phi);
             rNorm = r / spec.radius;
 
-            col.copy(whiteStar).lerp(coreCol, 0.45 + rand() * 0.45);
-            ptSize = 0.8 + Math.pow(rand(), 2.2) * 1.9;
-            ptBright = 0.55 + rand() * 0.42;
-          } else if (isBarred && role < 0.36) {
+            col.copy(whiteStar).lerp(coreCol, 0.42 + rand() * 0.45);
+            ptSize = 0.55 + Math.pow(rand(), 2.2) * 1.45;
+            ptBright = 0.58 + rand() * 0.4;
+          } else if (isBarred && role < 0.38) {
             // Central Stellar Bar connecting bulge to the 2 main spiral arms
-            const barHalf = spec.radius * 0.34;
+            const barHalf = spec.radius * 0.33;
             const along = (rand() * 2 - 1) * barHalf;
-            const width = gaussian(rand) * (spec.radius * 0.055);
+            const width = gaussian(rand) * (spec.radius * 0.044);
             lx = along;
-            ly = gaussian(rand) * (spec.radius * 0.045);
+            ly = gaussian(rand) * (spec.radius * 0.038);
             lz = width;
             rNorm = Math.abs(along) / spec.radius;
 
-            col.copy(warmOld).lerp(coreCol, 0.5 + rand() * 0.35);
-            ptSize = 0.75 + Math.pow(rand(), 2.2) * 1.65;
-            ptBright = 0.42 + rand() * 0.42;
+            col.copy(warmOld).lerp(coreCol, 0.48 + rand() * 0.35);
+            ptSize = 0.5 + Math.pow(rand(), 2.2) * 1.3;
+            ptBright = 0.44 + rand() * 0.42;
           } else {
-            // Logarithmic Spiral Arms with graceful 280+ deg sweep and exponential disk falloff
+            // Crisp Logarithmic Spiral Arms with tight ridge structure
             const expSample = -Math.log(1 - rand() * 0.94) * 0.36;
             const minR = isBarred ? 0.30 : 0.09;
             const rFrac = Math.min(1.04, minR + expSample * (1.0 - minR));
@@ -345,29 +347,29 @@ export class GalaxyField {
             const armIdx = Math.floor(rand() * spec.arms);
             const armBaseAngle = (armIdx / spec.arms) * Math.PI * 2;
             const logWind = spec.armTightness * 1.42 * Math.log(1.0 + r * 1.55);
-            const scatter = gaussian(rand) * (0.11 + rFrac * 0.21);
+            const scatter = gaussian(rand) * (0.068 + rFrac * 0.135);
             const angle = armBaseAngle + logWind + scatter;
 
-            // Vertical disk thickness: thinner toward outer disk
-            const thickness = spec.radius * (0.048 * Math.exp(-rFrac * 1.4) + 0.015);
+            // Vertical disk thickness: thin stellar disk for razor-sharp edge-on profiles
+            const thickness = spec.radius * (0.036 * Math.exp(-rFrac * 1.5) + 0.011);
             lx = Math.cos(angle) * r;
             ly = gaussian(rand) * thickness;
             lz = Math.sin(angle) * r;
             rNorm = rFrac;
 
             // Pink H-II star-forming regions clustered tightly along arm ridges
-            const onArmRidge = Math.abs(scatter) < 0.12;
-            if (onArmRidge && rFrac > 0.22 && rFrac < 0.88 && rand() < 0.11) {
+            const onArmRidge = Math.abs(scatter) < 0.085;
+            if (onArmRidge && rFrac > 0.22 && rFrac < 0.88 && rand() < 0.13) {
               col.copy(hIIPink).lerp(hIIRose, rand());
-              ptSize = 1.25 + rand() * 2.1;
-              ptBright = 0.48 + rand() * 0.45;
+              ptSize = 0.9 + rand() * 1.5;
+              ptBright = 0.52 + rand() * 0.42;
             } else {
               // Blackbody transition: warm inner disk -> young blue-white outer arms
               const armBlend = Math.min(1, Math.max(0, (rFrac - 0.12) / 0.72));
               col.copy(coreCol).lerp(armCol, armBlend).lerp(deepBlueArm, rand() * 0.28 * armBlend);
-              if (rand() < 0.24) col.lerp(whiteStar, 0.55);
-              ptSize = 0.6 + Math.pow(rand(), 2.3) * 1.85;
-              ptBright = (0.28 + rand() * 0.58) * (1.0 - rFrac * 0.35);
+              if (rand() < 0.25) col.lerp(whiteStar, 0.55);
+              ptSize = 0.45 + Math.pow(rand(), 2.3) * 1.38;
+              ptBright = (0.3 + rand() * 0.56) * (1.0 - rFrac * 0.32) * (onArmRidge ? 1.15 : 0.78);
             }
           }
         }
@@ -427,121 +429,231 @@ export class GalaxyField {
   }
 
   private buildGasAndDustPass(specs: GalaxyFieldSpec[]) {
-    const totalGasDust = specs.reduce((acc, s) => acc + s.gasDustCount, 0);
+    const dustColor = new THREE.Color('#020105');
+    const warmCoreGas = new THREE.Color('#F59E0B');
+    const ivoryCoreGas = new THREE.Color('#FEF3C7');
+    const blueArmGas = new THREE.Color('#2563EB');
+    const pinkArmGas = new THREE.Color('#DB2777');
 
-    const galaxyCenter = new Float32Array(totalGasDust * 3);
-    const galaxyQuat = new Float32Array(totalGasDust * 4);
-    const localPos = new Float32Array(totalGasDust * 3);
-    const blastPos = new Float32Array(totalGasDust * 3);
-    const colors = new Float32Array(totalGasDust * 3);
-    const sizes = new Float32Array(totalGasDust);
-    const alphas = new Float32Array(totalGasDust);
-    const orbitSpeed = new Float32Array(totalGasDust);
+    // Count additive gas/core glow particles vs dark dust particles cleanly
+    let glowCount = 0;
+    let dustCount = 0;
+    specs.forEach((spec) => {
+      const dustFrac = spec.morphology === 'elliptical' ? 0.08 : 0.44;
+      const dCount = Math.round(spec.gasDustCount * dustFrac);
+      const gCount = spec.gasDustCount - dCount + 10; // +10 soft galactic core halo sprites per galaxy
+      dustCount += dCount;
+      glowCount += gCount;
+    });
 
-    const dustColor = new THREE.Color('#020104');
-    const warmGas = new THREE.Color('#78350F');
-    const blueGas = new THREE.Color('#1E3A8A');
-    const pinkGas = new THREE.Color('#831843');
+    const makeArrays = (count: number) => ({
+      galaxyCenter: new Float32Array(count * 3),
+      galaxyQuat: new Float32Array(count * 4),
+      localPos: new Float32Array(count * 3),
+      blastPos: new Float32Array(count * 3),
+      colors: new Float32Array(count * 3),
+      sizes: new Float32Array(count),
+      alphas: new Float32Array(count),
+      orbitSpeed: new Float32Array(count),
+    });
 
-    let cursor = 0;
+    const glow = makeArrays(glowCount);
+    const dust = makeArrays(dustCount);
+
+    let gCursor = 0;
+    let dCursor = 0;
 
     specs.forEach((spec) => {
       const rand = mulberry32(spec.seed + 997);
       const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(...spec.tilt));
+      const dustFrac = spec.morphology === 'elliptical' ? 0.08 : 0.44;
+      const dCount = Math.round(spec.gasDustCount * dustFrac);
+      const gCount = spec.gasDustCount - dCount + 10;
+      const armCol = new THREE.Color(spec.armTint);
+      const coreCol = new THREE.Color(spec.coreTint);
 
-      for (let i = 0; i < spec.gasDustCount; i++) {
-        const idx = cursor++;
+      const writeEntry = (
+        arr: ReturnType<typeof makeArrays>,
+        idx: number,
+        lx: number,
+        ly: number,
+        lz: number,
+        col: THREE.Color,
+        size: number,
+        alpha: number,
+        rFrac: number
+      ) => {
         const i3 = idx * 3;
         const i4 = idx * 4;
+        arr.galaxyCenter[i3] = spec.center[0];
+        arr.galaxyCenter[i3 + 1] = spec.center[1];
+        arr.galaxyCenter[i3 + 2] = spec.center[2];
+        arr.galaxyQuat[i4] = q.x;
+        arr.galaxyQuat[i4 + 1] = q.y;
+        arr.galaxyQuat[i4 + 2] = q.z;
+        arr.galaxyQuat[i4 + 3] = q.w;
+        arr.localPos[i3] = lx;
+        arr.localPos[i3 + 1] = ly;
+        arr.localPos[i3 + 2] = lz;
 
-        galaxyCenter[i3] = spec.center[0];
-        galaxyCenter[i3 + 1] = spec.center[1];
-        galaxyCenter[i3 + 2] = spec.center[2];
+        const bTheta = rand() * Math.PI * 2;
+        const bPhi = Math.acos(2 * rand() - 1);
+        const bRad = 5.0 + rand() * 12.0;
+        arr.blastPos[i3] = bRad * Math.sin(bPhi) * Math.cos(bTheta);
+        arr.blastPos[i3 + 1] = bRad * Math.sin(bPhi) * Math.sin(bTheta) * 0.7;
+        arr.blastPos[i3 + 2] = bRad * Math.cos(bPhi);
 
-        galaxyQuat[i4] = q.x;
-        galaxyQuat[i4 + 1] = q.y;
-        galaxyQuat[i4 + 2] = q.z;
-        galaxyQuat[i4 + 3] = q.w;
+        arr.colors[i3] = col.r;
+        arr.colors[i3 + 1] = col.g;
+        arr.colors[i3 + 2] = col.b;
+        arr.sizes[idx] = size;
+        arr.alphas[idx] = alpha;
+        arr.orbitSpeed[idx] = spec.morphology === 'elliptical' ? 0.008 : 0.022 / (0.35 + rFrac);
+      };
 
-        const isDust = rand() < 0.44 && spec.morphology !== 'elliptical';
-        const rFrac = 0.14 + Math.pow(rand(), 1.15) * 0.82;
+      // 1. Additive luminous galactic core & spiral arm volumetric nebula haze
+      for (let i = 0; i < gCount; i++) {
+        const isCoreHalo = i < 10;
+        const rFrac = isCoreHalo ? rand() * 0.1 : 0.12 + Math.pow(rand(), 1.1) * 0.84;
         const r = rFrac * spec.radius;
 
         let lx = 0;
         let ly = 0;
         let lz = 0;
 
-        if (spec.morphology === 'elliptical') {
+        if (isCoreHalo) {
+          lx = gaussian(rand) * spec.radius * 0.04;
+          ly = gaussian(rand) * spec.radius * 0.025;
+          lz = gaussian(rand) * spec.radius * 0.04;
+        } else if (spec.morphology === 'elliptical') {
           const theta = rand() * Math.PI * 2;
           const phi = Math.acos(2 * rand() - 1);
-          lx = Math.sin(phi) * Math.cos(theta) * r * 1.1;
-          ly = Math.sin(phi) * Math.sin(theta) * r * 0.6;
-          lz = Math.cos(phi) * r * 0.85;
+          lx = Math.sin(phi) * Math.cos(theta) * r * 1.18;
+          ly = Math.sin(phi) * Math.sin(theta) * r * 0.62;
+          lz = Math.cos(phi) * r * 0.9;
         } else if (spec.morphology === 'irregular') {
           const ang = rand() * Math.PI * 2;
-          lx = Math.cos(ang) * r + gaussian(rand) * 0.8;
-          ly = gaussian(rand) * 0.35;
-          lz = Math.sin(ang) * r * 0.85 + gaussian(rand) * 0.8;
+          lx = Math.cos(ang) * r + gaussian(rand) * 0.7;
+          ly = gaussian(rand) * 0.28;
+          lz = Math.sin(ang) * r * 0.82 + gaussian(rand) * 0.7;
         } else {
-          // Follow logarithmic arms; dark dust sits tightly along the inner concave ridge
-          const armIdx = Math.floor(rand() * spec.arms);
-          const armBaseAngle = (armIdx / spec.arms) * Math.PI * 2;
-          const dustOffset = isDust ? -0.13 : 0.04;
+          const armIdx = Math.floor(rand() * Math.max(1, spec.arms));
+          const armBaseAngle = (armIdx / Math.max(1, spec.arms)) * Math.PI * 2;
           const angle =
             armBaseAngle +
             spec.armTightness * 1.42 * Math.log(1.0 + r * 1.55) +
-            dustOffset +
-            gaussian(rand) * (isDust ? 0.07 : 0.20);
+            0.03 +
+            gaussian(rand) * 0.16;
           lx = Math.cos(angle) * r;
-          ly = gaussian(rand) * (isDust ? 0.06 : 0.14);
+          ly = gaussian(rand) * 0.1;
           lz = Math.sin(angle) * r;
         }
 
-        localPos[i3] = lx;
-        localPos[i3 + 1] = ly;
-        localPos[i3 + 2] = lz;
-
-        const bTheta = rand() * Math.PI * 2;
-        const bPhi = Math.acos(2 * rand() - 1);
-        const bRad = 5.0 + rand() * 12.0;
-        blastPos[i3] = bRad * Math.sin(bPhi) * Math.cos(bTheta);
-        blastPos[i3 + 1] = bRad * Math.sin(bPhi) * Math.sin(bTheta) * 0.7;
-        blastPos[i3 + 2] = bRad * Math.cos(bPhi);
-
         const col = new THREE.Color();
-        if (isDust) {
-          col.copy(dustColor);
-          alphas[idx] = 0.16 + rand() * 0.14;
-          sizes[idx] = 5.2 + rand() * 6.5;
+        let size = 9.0;
+        let alpha = 0.04;
+
+        if (isCoreHalo) {
+          col.copy(ivoryCoreGas).lerp(coreCol, 0.35);
+          size = 13.0 + rand() * 8.0;
+          alpha = spec.morphology === 'elliptical' ? 0.095 : 0.075;
+        } else if (spec.morphology === 'elliptical') {
+          col.copy(coreCol).lerp(warmCoreGas, 0.45);
+          size = 8.0 + rand() * 7.0;
+          alpha = 0.032 * (1.0 - rFrac * 0.6);
         } else {
-          const gasPick = rand();
-          if (rFrac < 0.32) col.copy(warmGas);
-          else if (gasPick < 0.18) col.copy(pinkGas);
-          else col.copy(blueGas).lerp(new THREE.Color(spec.armTint), 0.35);
-          alphas[idx] = 0.022 + rand() * 0.028;
-          sizes[idx] = 7.0 + rand() * 9.5;
+          const pick = rand();
+          if (rFrac < 0.28) col.copy(warmCoreGas).lerp(coreCol, 0.4);
+          else if (pick < 0.18) col.copy(pinkArmGas);
+          else col.copy(blueArmGas).lerp(armCol, 0.45);
+          size = 7.5 + rand() * 8.5;
+          alpha = (0.024 + rand() * 0.028) * (1.0 - rFrac * 0.4);
         }
 
-        colors[i3] = col.r;
-        colors[i3 + 1] = col.g;
-        colors[i3 + 2] = col.b;
-        orbitSpeed[idx] = spec.morphology === 'elliptical' ? 0.008 : 0.022 / (0.35 + rFrac);
+        writeEntry(glow, gCursor++, lx, ly, lz, col, size, alpha, rFrac);
+      }
+
+      // 2. NormalBlending dark carbonaceous dust lanes along inner concave arm ridges
+      for (let i = 0; i < dCount; i++) {
+        const rFrac = 0.15 + Math.pow(rand(), 1.1) * 0.8;
+        const r = rFrac * spec.radius;
+        let lx = 0;
+        let ly = 0;
+        let lz = 0;
+
+        if (spec.morphology === 'irregular') {
+          const ang = rand() * Math.PI * 2;
+          lx = Math.cos(ang) * r + gaussian(rand) * 0.55;
+          ly = gaussian(rand) * 0.18;
+          lz = Math.sin(ang) * r * 0.8 + gaussian(rand) * 0.55;
+        } else if (spec.morphology === 'elliptical') {
+          const ang = rand() * Math.PI * 2;
+          lx = Math.cos(ang) * r * 0.85;
+          ly = gaussian(rand) * 0.05;
+          lz = Math.sin(ang) * r * 0.7;
+        } else {
+          const armIdx = Math.floor(rand() * Math.max(1, spec.arms));
+          const armBaseAngle = (armIdx / Math.max(1, spec.arms)) * Math.PI * 2;
+          const angle =
+            armBaseAngle +
+            spec.armTightness * 1.42 * Math.log(1.0 + r * 1.55) -
+            0.14 +
+            gaussian(rand) * 0.06;
+          lx = Math.cos(angle) * r;
+          ly = gaussian(rand) * 0.045;
+          lz = Math.sin(angle) * r;
+        }
+
+        writeEntry(
+          dust,
+          dCursor++,
+          lx,
+          ly,
+          lz,
+          dustColor,
+          4.8 + rand() * 5.8,
+          0.22 + rand() * 0.18,
+          rFrac
+        );
       }
     });
 
-    this.gasDustGeo = new THREE.BufferGeometry();
-    this.gasDustGeo.setAttribute('position', new THREE.BufferAttribute(localPos, 3));
-    this.gasDustGeo.setAttribute('aGalaxyCenter', new THREE.BufferAttribute(galaxyCenter, 3));
-    this.gasDustGeo.setAttribute('aGalaxyQuat', new THREE.BufferAttribute(galaxyQuat, 4));
-    this.gasDustGeo.setAttribute('aLocalPos', new THREE.BufferAttribute(localPos, 3));
-    this.gasDustGeo.setAttribute('aBlastPos', new THREE.BufferAttribute(blastPos, 3));
-    this.gasDustGeo.setAttribute('aColor', new THREE.BufferAttribute(colors, 3));
-    this.gasDustGeo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
-    this.gasDustGeo.setAttribute('aAlpha', new THREE.BufferAttribute(alphas, 1));
-    this.gasDustGeo.setAttribute('aOrbitSpeed', new THREE.BufferAttribute(orbitSpeed, 1));
+    const buildGeo = (arr: ReturnType<typeof makeArrays>) => {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(arr.localPos, 3));
+      geo.setAttribute('aGalaxyCenter', new THREE.BufferAttribute(arr.galaxyCenter, 3));
+      geo.setAttribute('aGalaxyQuat', new THREE.BufferAttribute(arr.galaxyQuat, 4));
+      geo.setAttribute('aLocalPos', new THREE.BufferAttribute(arr.localPos, 3));
+      geo.setAttribute('aBlastPos', new THREE.BufferAttribute(arr.blastPos, 3));
+      geo.setAttribute('aColor', new THREE.BufferAttribute(arr.colors, 3));
+      geo.setAttribute('aSize', new THREE.BufferAttribute(arr.sizes, 1));
+      geo.setAttribute('aAlpha', new THREE.BufferAttribute(arr.alphas, 1));
+      geo.setAttribute('aOrbitSpeed', new THREE.BufferAttribute(arr.orbitSpeed, 1));
+      return geo;
+    };
 
-    // NormalBlending allows dark carbonaceous dust lanes to genuinely absorb background star/nebula light
-    this.gasDustMat = new THREE.ShaderMaterial({
+    this.gasGlowGeo = buildGeo(glow);
+    this.gasGlowMat = new THREE.ShaderMaterial({
+      vertexShader: galaxyGasDustVertexShader,
+      fragmentShader: galaxyGasDustFragmentShader,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: {
+        uTime: { value: 0 },
+        uFormation: { value: 0 },
+        uVisibility: { value: 1 },
+        uCalm: { value: 0 },
+        uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
+      },
+    });
+    const gasGlowPoints = new THREE.Points(this.gasGlowGeo, this.gasGlowMat);
+    gasGlowPoints.frustumCulled = false;
+    gasGlowPoints.renderOrder = 1;
+    this.group.add(gasGlowPoints);
+
+    this.dustGeo = buildGeo(dust);
+    this.dustMat = new THREE.ShaderMaterial({
       vertexShader: galaxyGasDustVertexShader,
       fragmentShader: galaxyGasDustFragmentShader,
       transparent: true,
@@ -555,22 +667,23 @@ export class GalaxyField {
         uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
       },
     });
-
-    const gasDustPoints = new THREE.Points(this.gasDustGeo, this.gasDustMat);
-    gasDustPoints.frustumCulled = false;
-    gasDustPoints.renderOrder = 3;
-    this.group.add(gasDustPoints);
+    const dustPoints = new THREE.Points(this.dustGeo, this.dustMat);
+    dustPoints.frustumCulled = false;
+    dustPoints.renderOrder = 3;
+    this.group.add(dustPoints);
   }
 
   public setPixelRatio(dpr: number) {
     this.starMat.uniforms.uPixelRatio.value = dpr;
-    this.gasDustMat.uniforms.uPixelRatio.value = dpr;
+    this.gasGlowMat.uniforms.uPixelRatio.value = dpr;
+    this.dustMat.uniforms.uPixelRatio.value = dpr;
   }
 
   public setCalmMode(calm: boolean) {
     const val = calm ? 1.0 : 0.0;
     this.starMat.uniforms.uCalm.value = val;
-    this.gasDustMat.uniforms.uCalm.value = val;
+    this.gasGlowMat.uniforms.uCalm.value = val;
+    this.dustMat.uniforms.uCalm.value = val;
   }
 
   public update(time: number, formation: number, visibility: number) {
@@ -581,15 +694,21 @@ export class GalaxyField {
     this.starMat.uniforms.uFormation.value = formation;
     this.starMat.uniforms.uVisibility.value = visibility;
 
-    this.gasDustMat.uniforms.uTime.value = time;
-    this.gasDustMat.uniforms.uFormation.value = formation;
-    this.gasDustMat.uniforms.uVisibility.value = visibility;
+    this.gasGlowMat.uniforms.uTime.value = time;
+    this.gasGlowMat.uniforms.uFormation.value = formation;
+    this.gasGlowMat.uniforms.uVisibility.value = visibility;
+
+    this.dustMat.uniforms.uTime.value = time;
+    this.dustMat.uniforms.uFormation.value = formation;
+    this.dustMat.uniforms.uVisibility.value = visibility;
   }
 
   public dispose() {
     this.starGeo.dispose();
     this.starMat.dispose();
-    this.gasDustGeo.dispose();
-    this.gasDustMat.dispose();
+    this.gasGlowGeo.dispose();
+    this.gasGlowMat.dispose();
+    this.dustGeo.dispose();
+    this.dustMat.dispose();
   }
 }

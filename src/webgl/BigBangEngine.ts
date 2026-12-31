@@ -608,11 +608,11 @@ export class BigBangEngine {
   }
 
   private buildSolarClusters() {
-    const coreGeo = new THREE.SphereGeometry(0.64, 32, 32);
-    const coronaGeo = new THREE.PlaneGeometry(4.4, 4.4);
-    const hitGeo = new THREE.SphereGeometry(2.5, 12, 12);
+    const coreGeo = new THREE.SphereGeometry(0.18, 28, 28);
+    const coronaGeo = new THREE.PlaneGeometry(1.5, 1.5);
+    const hitGeo = new THREE.SphereGeometry(1.5, 12, 12);
     const hitMat = new THREE.MeshBasicMaterial({ visible: false });
-    const satGeo = new THREE.SphereGeometry(0.11, 16, 16);
+    const satGeo = new THREE.SphereGeometry(0.055, 14, 14);
 
     GALAXIES.forEach((galaxy) => {
       const container = new THREE.Group();
@@ -624,9 +624,9 @@ export class BigBangEngine {
       galaxy.solarSystems.forEach((system, idx) => {
         const group = new THREE.Group();
         group.position.set(
-          system.position[0] * 0.72,
-          system.position[1] * 0.72,
-          system.position[2] * 0.72
+          system.position[0] * 0.52,
+          system.position[1] * 0.52,
+          system.position[2] * 0.52
         );
 
         const starCol = new THREE.Color(system.accentHex);
@@ -663,12 +663,12 @@ export class BigBangEngine {
         const satellites: SolarClusterEntry['satellites'] = [];
 
         system.planets.slice(0, 3).forEach((planet, pIdx) => {
-          const r = 1.25 + pIdx * 0.45;
-          const ringGeo = new THREE.RingGeometry(r - 0.012, r + 0.012, 64);
+          const r = 0.54 + pIdx * 0.28;
+          const ringGeo = new THREE.RingGeometry(r - 0.009, r + 0.009, 64);
           const ringMat = new THREE.MeshBasicMaterial({
             color: planet.accentHex,
             transparent: true,
-            opacity: 0.28,
+            opacity: 0.44,
             side: THREE.DoubleSide,
           });
           const ringMesh = new THREE.Mesh(ringGeo, ringMat);
@@ -1023,9 +1023,9 @@ export class BigBangEngine {
     const galaxy = GALAXIES.find((g) => g.id === galaxyId) ?? GALAXIES[1];
     const sys = galaxy.solarSystems.find((s) => s.id === systemId) ?? galaxy.solarSystems[0];
     const local = new THREE.Vector3(
-      sys.position[0] * 0.72,
-      sys.position[1] * 0.72,
-      sys.position[2] * 0.72
+      sys.position[0] * 0.52,
+      sys.position[1] * 0.52,
+      sys.position[2] * 0.52
     );
     const euler = new THREE.Euler(galaxy.tilt[0] * 0.22, galaxy.tilt[1] * 0.22, galaxy.tilt[2] * 0.22);
     local.applyEuler(euler);
@@ -1086,9 +1086,9 @@ export class BigBangEngine {
   private updateCamera(p: number, t: number) {
     const keyframes: { at: number; pos: [number, number, number]; look: [number, number, number]; fov: number }[] = [
       { at: 0.0, pos: [0, 0, 4.0], look: [0, 0, 0], fov: 42 },           // 01A: Hero Singularity
-      { at: 0.13, pos: [0, 0.8, 13.5], look: [0, 0, 0], fov: 52 },        // 01B: Big Bang Blast
-      { at: 0.24, pos: [0, 2.8, 32.0], look: [0, 0.3, -2.5], fov: 44 },   // 02A: Zoomed-Out Level-1 Multi-Galaxy Deep Field
-      { at: 0.48, pos: [0, 2.8, 32.0], look: [0, 0.3, -2.5], fov: 44 },   // 02B: Dwell/Stop cleanly at Level-1 Galaxies (no auto-career)
+      { at: 0.12, pos: [0, 0.9, 13.8], look: [0, 0, 0], fov: 52 },        // 01B: Big Bang Blast
+      { at: 0.22, pos: [0, 3.0, 34.5], look: [0, 0.2, -5.0], fov: 45 },   // 02A: Zoomed-Out Level-1 Galaxy Cluster Deep Field
+      { at: 0.48, pos: [0, 3.0, 34.5], look: [0, 0.2, -5.0], fov: 45 },   // 02B: Dwell/Stop cleanly at Galaxy Cluster (no auto-career)
       { at: 0.62, pos: [0, 1.4, 21.0], look: [0, 0, -2.0], fov: 46 },     // 04-05: Deep space flight past Bento & Memories
       { at: 0.89, pos: [0, 0.2, 10.8], look: [0, 0, 0], fov: 45 },        // 06: Big Crunch focus
       { at: 1.0, pos: [0, -1.2, 16.0], look: [0, -1.0, 0], fov: 45 },     // 07: Contact Horizon
@@ -1115,17 +1115,17 @@ export class BigBangEngine {
     const [gx, gy, gz] = activeGalaxy.center;
     const bankSide = THREE.MathUtils.clamp(-gx * 0.025, -0.38, 0.38);
 
-    // Level 2: Spacecraft curved fly-in directly toward activeGalaxy.center (any position on canvas!)
+    // Level 2: Spacecraft plunges deep INSIDE activeGalaxy's tilted spiral arms (galaxy fills viewport!)
     if (this.galaxyClusterBlend > 0.005) {
       const smoothCluster =
         this.galaxyClusterBlend * this.galaxyClusterBlend * (3 - 2 * this.galaxyClusterBlend);
       const approachArc = Math.sin(Math.PI * smoothCluster);
       const clusterPos = new THREE.Vector3(
-        gx + Math.sin(bankSide) * 14.5 + (gx >= 0 ? -1 : 1) * approachArc * 1.4,
-        gy + 2.3 + approachArc * 0.85,
-        gz + Math.cos(bankSide) * 15.0
+        gx + Math.sin(bankSide) * 8.2 + (gx >= 0 ? -1 : 1) * approachArc * 1.4,
+        gy + 1.85 + approachArc * 0.75,
+        gz + Math.cos(bankSide) * 9.2
       );
-      const clusterLook = new THREE.Vector3(gx, gy - 0.3, gz);
+      const clusterLook = new THREE.Vector3(gx, gy - 0.18, gz);
       this.camPos.lerp(clusterPos, smoothCluster);
       this.camLook.lerp(clusterLook, smoothCluster);
     }
@@ -1205,9 +1205,9 @@ export class BigBangEngine {
   }
 
   private updateMultiGalaxyProjection(p: number) {
-    // Visible throughout the zoomed-out Level-1 Deep Field (0.20 -> 0.54) when NOT inside Explorer
+    // Visible throughout the zoomed-out Level-1 Deep Field (0.18 -> 0.54) when NOT inside Explorer
     const show =
-      THREE.MathUtils.smoothstep(p, 0.19, 0.25) *
+      THREE.MathUtils.smoothstep(p, 0.17, 0.22) *
       (1 - THREE.MathUtils.smoothstep(p, 0.49, 0.56)) *
       (1 - this.explorerBlend);
 
@@ -1242,10 +1242,18 @@ export class BigBangEngine {
   }
 
   private updateSolarClusterAndProjection(t: number) {
-    const visibility = this.galaxyClusterBlend;
-    this.solarClusterGroup.visible = visibility > 0.02;
+    const clusterVis = this.galaxyClusterBlend;
+    const deepFieldPreview =
+      THREE.MathUtils.smoothstep(this.currentProgress, 0.16, 0.21) *
+      (1 - THREE.MathUtils.smoothstep(this.currentProgress, 0.49, 0.56)) *
+      (1 - this.explorerBlend);
+
+    this.solarClusterGroup.visible = clusterVis > 0.02 || deepFieldPreview > 0.04;
 
     if (!this.solarClusterGroup.visible) {
+      this.solarClusterSets.forEach((s) => {
+        s.container.visible = false;
+      });
       if (this.hadSolarSystemsProjected) {
         this.hadSolarSystemsProjected = false;
         this.options.onSolarSystemsProject([]);
@@ -1253,51 +1261,68 @@ export class BigBangEngine {
       return;
     }
 
-    const clusterSet = this.solarClusterSets.get(this.activeGalaxyId);
-    if (!clusterSet) return;
-
     const width = this.container.clientWidth || window.innerWidth;
     const height = this.container.clientHeight || window.innerHeight;
     const worldVec = new THREE.Vector3();
     const projected: ProjectedNode[] = [];
     const motionScale = this.calmMode ? 0.25 : 1.0;
-    const starScale = Math.max(0.001, visibility);
 
-    clusterSet.entries.forEach(({ group, coreMesh, coronaMesh, satellites, config }, idx) => {
-      const floatY = Math.sin(t * 0.55 + idx * 1.9) * 0.14 * motionScale;
-      group.position.set(
-        config.position[0] * 0.72,
-        config.position[1] * 0.72 + floatY,
-        config.position[2] * 0.72
-      );
-      group.scale.setScalar(starScale);
+    this.solarClusterSets.forEach((clusterSet, gId) => {
+      const isActive = gId === this.activeGalaxyId;
+      const weight = isActive
+        ? Math.max(deepFieldPreview * 0.45, clusterVis)
+        : deepFieldPreview * 0.45 * (1 - clusterVis);
 
-      const coreMat = coreMesh.material as THREE.ShaderMaterial;
-      if (coreMat.uniforms?.uTime) coreMat.uniforms.uTime.value = t + idx * 2.5;
-      coronaMesh.quaternion.copy(this.camera.quaternion);
+      clusterSet.container.visible = weight > 0.015;
+      if (!clusterSet.container.visible) return;
 
-      satellites.forEach((sat) => {
-        const a = sat.phase + t * sat.speed * motionScale;
-        sat.mesh.position.set(
-          Math.cos(a) * sat.radius,
-          Math.sin(a) * sat.radius * Math.cos(sat.tilt) * 0.25,
-          Math.sin(a) * sat.radius
+      const starScale = isActive
+        ? THREE.MathUtils.lerp(0.42, 1.0, clusterVis) * Math.min(1, weight * 2.2)
+        : 0.42 * Math.min(1, weight * 2.2);
+
+      clusterSet.entries.forEach(({ group, coreMesh, coronaMesh, satellites, config }, idx) => {
+        const floatY = Math.sin(t * 0.55 + idx * 1.9) * 0.09 * motionScale;
+        group.position.set(
+          config.position[0] * 0.52,
+          config.position[1] * 0.52 + floatY,
+          config.position[2] * 0.52
         );
-      });
+        group.scale.setScalar(Math.max(0.001, starScale));
 
-      group.getWorldPosition(worldVec);
-      worldVec.project(this.camera);
-      projected.push({
-        id: config.id,
-        x: (worldVec.x * 0.5 + 0.5) * width,
-        y: (-worldVec.y * 0.5 + 0.5) * height,
-        visible: worldVec.z < 1 && visibility > 0.3,
-        scale: visibility,
+        const coreMat = coreMesh.material as THREE.ShaderMaterial;
+        if (coreMat.uniforms?.uTime) coreMat.uniforms.uTime.value = t + idx * 2.5;
+        coronaMesh.quaternion.copy(this.camera.quaternion);
+
+        satellites.forEach((sat) => {
+          const a = sat.phase + t * sat.speed * motionScale;
+          sat.mesh.position.set(
+            Math.cos(a) * sat.radius,
+            Math.sin(a) * sat.radius * Math.cos(sat.tilt) * 0.25,
+            Math.sin(a) * sat.radius
+          );
+        });
+
+        if (isActive && clusterVis > 0.3) {
+          group.getWorldPosition(worldVec);
+          worldVec.project(this.camera);
+          projected.push({
+            id: config.id,
+            x: (worldVec.x * 0.5 + 0.5) * width,
+            y: (-worldVec.y * 0.5 + 0.5) * height,
+            visible: worldVec.z < 1 && clusterVis > 0.32,
+            scale: clusterVis,
+          });
+        }
       });
     });
 
-    this.hadSolarSystemsProjected = true;
-    this.options.onSolarSystemsProject(projected);
+    if (clusterVis > 0.3) {
+      this.hadSolarSystemsProjected = true;
+      this.options.onSolarSystemsProject(projected);
+    } else if (this.hadSolarSystemsProjected) {
+      this.hadSolarSystemsProjected = false;
+      this.options.onSolarSystemsProject([]);
+    }
   }
 
   private updateSolarSystemAndReflections(p: number, t: number) {
@@ -1537,13 +1562,13 @@ export class BigBangEngine {
     );
 
     const galaxyFormation = Math.max(
-      THREE.MathUtils.smoothstep(this.currentProgress, 0.12, 0.25),
+      THREE.MathUtils.smoothstep(this.currentProgress, 0.08, 0.175),
       this.explorerBlend
     );
     const galaxyVisibility =
       (1 - THREE.MathUtils.smoothstep(this.currentProgress, 0.54, 0.65)) *
       (1 - this.solarSystemBlend * 0.92) *
-      (1 - this.galaxyClusterBlend * 0.45);
+      (1 - this.galaxyClusterBlend * 0.25);
     this.galaxyField.update(t, galaxyFormation, galaxyVisibility);
 
     this.updateRaycasting();
