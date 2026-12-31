@@ -32,6 +32,12 @@ export interface ProjectedNode {
   scale: number;
 }
 
+export type HoverTarget =
+  | { kind: 'galaxy'; id: GalaxyId }
+  | { kind: 'system'; galaxyId: GalaxyId; systemId: string }
+  | { kind: 'planet'; galaxyId: GalaxyId; systemId: string; planetId: string }
+  | null;
+
 interface BigBangEngineOptions {
   container: HTMLElement;
   onGalaxyClick: (id: GalaxyId) => void;
@@ -40,6 +46,7 @@ interface BigBangEngineOptions {
   onGalaxiesProject: (projected: ProjectedNode[]) => void;
   onSolarSystemsProject: (projected: ProjectedNode[]) => void;
   onPlanetsProject: (projected: ProjectedNode[]) => void;
+  onHoverChange?: (target: HoverTarget) => void;
 }
 
 const PARTICLE_COUNT = 14000;
@@ -112,9 +119,9 @@ const particleVertexShader = /* glsl */ `
     vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mvPos;
 
-    // Fade particles cleanly out at 0% rest so only the shader Singularity plane renders at 0%
-    float restFadeIn = max(smoothstep(0.002, 0.045, uProgress), uExplorerBlend);
-    float scattered = max(smoothstep(0.0, 0.12, uProgress), uExplorerBlend);
+    // Fade particles cleanly out at 0% rest and when inside Explorer (Galaxy Clusters / Solar Systems)
+    float restFadeIn = smoothstep(0.002, 0.045, uProgress);
+    float scattered = smoothstep(0.0, 0.12, uProgress);
     float stackDensitySuppression = scattered * (1.0 - collapseFactor * 0.85);
     float baseSize = aSize * uPixelRatio;
     float dynamicPointSize = clamp(baseSize * (16.0 / max(-mvPos.z, 1.4)), 1.2, 18.0);
@@ -123,7 +130,8 @@ const particleVertexShader = /* glsl */ `
     vec3 hotCore = vec3(1.0, 0.98, 0.95);
     vColor = mix(hotCore, aColor, scattered * (1.0 - collapseFactor * 0.65));
     float stackedAlpha = mix(0.0, 0.88, stackDensitySuppression);
-    vAlpha = restFadeIn * stackedAlpha * mix(1.0, 0.38, tConst * (1.0 - uExplorerBlend)) * (1.0 - smoothstep(0.94, 1.0, uProgress) * (1.0 - uExplorerBlend) * 0.45);
+    float explorerFadeOut = 1.0 - smoothstep(0.05, 0.72, uExplorerBlend);
+    vAlpha = restFadeIn * stackedAlpha * mix(1.0, 0.38, tConst) * (1.0 - smoothstep(0.94, 1.0, uProgress) * 0.45) * explorerFadeOut;
   }
 `;
 
@@ -350,7 +358,8 @@ export class BigBangEngine {
   private centerStarMat!: THREE.ShaderMaterial;
   private centerStarMesh!: THREE.Mesh;
 
-  // Central Star + Corona inside an active Solar System (Level 3)
+  // Central Star + Corona + Planets inside an active Solar System, anchored at that Star's world position
+  private solarSystemRoot: THREE.Group;
   private starGroup: THREE.Group;
   private starCoreMat!: THREE.ShaderMaterial;
   private starCoronaMat!: THREE.ShaderMaterial;
@@ -362,7 +371,7 @@ export class BigBangEngine {
   private galaxyHitGroup: THREE.Group;
   private galaxyHitMeshes: THREE.Mesh[] = [];
 
-  // Level-2 Solar System Clusters per Galaxy (e.g. Viosa, Edumind, Karuyaki inside Career)
+  // Level-2 Solar System Clusters per Galaxy (anchored at each Galaxy's world center)
   private solarClusterGroup: THREE.Group;
   private solarClusterSets: Map<GalaxyId, { container: THREE.Group; entries: SolarClusterEntry[] }> = new Map();
 
@@ -402,11 +411,7 @@ export class BigBangEngine {
   private releaseBurst = 0;
   private calmMode = false;
 
-  private hoveredTarget:
-    | { kind: 'galaxy'; id: GalaxyId }
-    | { kind: 'system'; galaxyId: GalaxyId; systemId: string }
-    | { kind: 'planet'; galaxyId: GalaxyId; systemId: string; planetId: string }
-    | null = null;
+  private hoveredTarget: HoverTarget = null;
 
   private clock = new THREE.Clock();
   private rafId = 0;
@@ -418,6 +423,9 @@ export class BigBangEngine {
 
   private camPos = new THREE.Vector3(0, 0, 4.0);
   private camLook = new THREE.Vector3(0, 0, 0);
+  private prevCamPos = new THREE.Vector3(0, 0, 4.0);
+  private bankRoll = 0;
+  private camSpeed = 0;
   private starColor = new THREE.Color(0xf59e0b);
 
   private options: BigBangEngineOptions;
@@ -499,8 +507,11 @@ export class BigBangEngine {
     this.composer.addPass(new ShaderPass(VignetteShader));
     this.composer.addPass(new OutputPass());
 
+    this.solarSystemRoot = new THREE.Group();
+    this.scene.add(this.solarSystemRoot);
+
     this.starGroup = new THREE.Group();
-    this.scene.add(this.starGroup);
+    this.solarSystemRoot.add(this.starGroup);
 
     this.galaxyHitGroup = new THREE.Group();
     this.scene.add(this.galaxyHitGroup);
@@ -509,7 +520,7 @@ export class BigBangEngine {
     this.scene.add(this.solarClusterGroup);
 
     this.solarGroup = new THREE.Group();
-    this.scene.add(this.solarGroup);
+    this.solarSystemRoot.add(this.solarGroup);
 
     this.buildCenterStarBillboard();
     this.buildCentralStar();
@@ -585,7 +596,7 @@ export class BigBangEngine {
   }
 
   private buildGalaxyHits() {
-    const hitGeo = new THREE.SphereGeometry(4.4, 16, 16);
+    const hitGeo = new THREE.SphereGeometry(5.2, 16, 16);
     const hitMat = new THREE.MeshBasicMaterial({ visible: false });
     GALAXIES.forEach((g) => {
       const m = new THREE.Mesh(hitGeo, hitMat);
@@ -599,17 +610,24 @@ export class BigBangEngine {
   private buildSolarClusters() {
     const coreGeo = new THREE.SphereGeometry(0.64, 32, 32);
     const coronaGeo = new THREE.PlaneGeometry(4.4, 4.4);
-    const hitGeo = new THREE.SphereGeometry(2.1, 12, 12);
+    const hitGeo = new THREE.SphereGeometry(2.5, 12, 12);
     const hitMat = new THREE.MeshBasicMaterial({ visible: false });
     const satGeo = new THREE.SphereGeometry(0.11, 16, 16);
 
     GALAXIES.forEach((galaxy) => {
       const container = new THREE.Group();
+      // Anchor cluster stars directly inside this Galaxy's real 3D coordinates & plane
+      container.position.set(...galaxy.center);
+      container.rotation.set(galaxy.tilt[0] * 0.22, galaxy.tilt[1] * 0.22, galaxy.tilt[2] * 0.22);
       const entries: SolarClusterEntry[] = [];
 
       galaxy.solarSystems.forEach((system, idx) => {
         const group = new THREE.Group();
-        group.position.set(...system.position);
+        group.position.set(
+          system.position[0] * 0.72,
+          system.position[1] * 0.72,
+          system.position[2] * 0.72
+        );
 
         const starCol = new THREE.Color(system.accentHex);
         const coreMat = new THREE.ShaderMaterial({
@@ -688,7 +706,6 @@ export class BigBangEngine {
       this.solarClusterSets.set(galaxy.id, { container, entries });
     });
 
-    this.solarClusterGroup.scale.setScalar(0.001);
     this.solarClusterGroup.visible = false;
   }
 
@@ -1002,6 +1019,23 @@ export class BigBangEngine {
     }
   }
 
+  private getSystemWorldPosition(galaxyId: GalaxyId, systemId: string, out = new THREE.Vector3()): THREE.Vector3 {
+    const galaxy = GALAXIES.find((g) => g.id === galaxyId) ?? GALAXIES[1];
+    const sys = galaxy.solarSystems.find((s) => s.id === systemId) ?? galaxy.solarSystems[0];
+    const local = new THREE.Vector3(
+      sys.position[0] * 0.72,
+      sys.position[1] * 0.72,
+      sys.position[2] * 0.72
+    );
+    const euler = new THREE.Euler(galaxy.tilt[0] * 0.22, galaxy.tilt[1] * 0.22, galaxy.tilt[2] * 0.22);
+    local.applyEuler(euler);
+    return out.set(
+      galaxy.center[0] + local.x,
+      galaxy.center[1] + local.y,
+      galaxy.center[2] + local.z
+    );
+  }
+
   public setExplorerState(galaxyId: GalaxyId | null, systemId: string | null, planetId: string | null) {
     this.explorerGalaxyId = galaxyId;
     this.explorerSystemId = systemId;
@@ -1021,6 +1055,8 @@ export class BigBangEngine {
       this.systemPlanetSets.forEach((set, k) => {
         set.container.visible = k === key;
       });
+      // Anchor the active Solar System at that Star's real world coordinates inside its Galaxy
+      this.getSystemWorldPosition(galaxyId, systemId, this.solarSystemRoot.position);
     }
   }
 
@@ -1075,41 +1111,61 @@ export class BigBangEngine {
     lerpVec3(this.camPos, a.pos, b.pos, smoothT);
     lerpVec3(this.camLook, a.look, b.look, smoothT);
 
-    // Level 2: Frame Solar Systems Cluster cleanly across the open full-screen sky
-    if (this.galaxyClusterBlend > 0.01) {
-      const clusterPos = new THREE.Vector3(0, 1.4, 20.0);
-      const clusterLook = new THREE.Vector3(0, -0.25, 0);
-      this.camPos.lerp(clusterPos, this.galaxyClusterBlend);
-      this.camLook.lerp(clusterLook, this.galaxyClusterBlend);
+    const activeGalaxy = GALAXIES.find((g) => g.id === this.activeGalaxyId) ?? GALAXIES[1];
+    const [gx, gy, gz] = activeGalaxy.center;
+    const bankSide = THREE.MathUtils.clamp(-gx * 0.025, -0.38, 0.38);
+
+    // Level 2: Spacecraft curved fly-in directly toward activeGalaxy.center (any position on canvas!)
+    if (this.galaxyClusterBlend > 0.005) {
+      const smoothCluster =
+        this.galaxyClusterBlend * this.galaxyClusterBlend * (3 - 2 * this.galaxyClusterBlend);
+      const approachArc = Math.sin(Math.PI * smoothCluster);
+      const clusterPos = new THREE.Vector3(
+        gx + Math.sin(bankSide) * 14.5 + (gx >= 0 ? -1 : 1) * approachArc * 1.4,
+        gy + 2.3 + approachArc * 0.85,
+        gz + Math.cos(bankSide) * 15.0
+      );
+      const clusterLook = new THREE.Vector3(gx, gy - 0.3, gz);
+      this.camPos.lerp(clusterPos, smoothCluster);
+      this.camLook.lerp(clusterLook, smoothCluster);
     }
 
-    // Level 3/4: Frame Selected Solar System cleanly centered across open space
-    if (this.solarSystemBlend > 0.01) {
-      const targetPos = new THREE.Vector3(0, 3.2, 20.5);
-      const targetLook = new THREE.Vector3(0, -0.25, 0);
+    // Level 3/4: Dive directly into the active Star's real world coordinates inside that Galaxy
+    if (this.solarSystemBlend > 0.005) {
+      const smoothSolar =
+        this.solarSystemBlend * this.solarSystemBlend * (3 - 2 * this.solarSystemBlend);
+      const sunWorld = this.solarSystemRoot.position;
+      const targetPos = new THREE.Vector3(
+        sunWorld.x + Math.sin(bankSide) * 3.2,
+        sunWorld.y + 3.0,
+        sunWorld.z + 18.8
+      );
+      const targetLook = new THREE.Vector3(sunWorld.x, sunWorld.y - 0.25, sunWorld.z);
 
       if (this.explorerGalaxyId && this.explorerSystemId && this.explorerPlanetId) {
         const set = this.systemPlanetSets.get(`${this.explorerGalaxyId}:${this.explorerSystemId}`);
         const match = set?.entries.find((e) => e.config.id === this.explorerPlanetId);
         if (match) {
-          const pPos = new THREE.Vector3();
-          match.group.getWorldPosition(pPos);
-          const radial = pPos.clone().setY(0);
+          const pWorld = new THREE.Vector3();
+          match.group.getWorldPosition(pWorld);
+          const relP = pWorld.clone().sub(sunWorld);
+          const radial = relP.clone().setY(0);
           if (radial.lengthSq() < 0.001) radial.set(1, 0, 0);
           radial.normalize();
           const side = new THREE.Vector3(-radial.z, 0, radial.x);
           targetPos
-            .copy(pPos)
-            .multiplyScalar(0.55)
+            .copy(sunWorld)
+            .addScaledVector(relP, 0.55)
             .addScaledVector(radial, 4.4)
             .addScaledVector(side, 9.8);
-          targetPos.y = pPos.y + 1.55;
-          targetLook.set(pPos.x * 0.55, pPos.y - 0.25, pPos.z * 0.55);
+          targetPos.y = pWorld.y + 1.55;
+          targetLook.copy(sunWorld).addScaledVector(relP, 0.55);
+          targetLook.y = pWorld.y - 0.25;
         }
       }
 
-      this.camPos.lerp(targetPos, this.solarSystemBlend);
-      this.camLook.lerp(targetLook, this.solarSystemBlend);
+      this.camPos.lerp(targetPos, smoothSolar);
+      this.camLook.lerp(targetLook, smoothSolar);
     }
 
     // Rotate camera around look target ONLY via Right-Click + Drag (no passive mouse wobble)
@@ -1119,7 +1175,25 @@ export class BigBangEngine {
     this.camera.position.copy(this.camLook).add(offset);
     this.camera.lookAt(this.camLook);
 
-    const targetFov = a.fov + (b.fov - a.fov) * smoothT + this.holdCharge * 8.0 * (1 - this.explorerBlend);
+    // Spacecraft lateral cockpit roll & speed rush FOV during curved fly-in/out
+    const dxCam = this.camera.position.x - this.prevCamPos.x;
+    const stepDist = this.camera.position.distanceTo(this.prevCamPos);
+    this.camSpeed += (stepDist - this.camSpeed) * 0.22;
+    this.prevCamPos.copy(this.camera.position);
+
+    const targetRoll = this.calmMode ? 0 : THREE.MathUtils.clamp(-dxCam * 0.42, -0.14, 0.14);
+    this.bankRoll += (targetRoll - this.bankRoll) * 0.12;
+    if (Math.abs(this.bankRoll) > 0.0005) {
+      this.camera.rotateZ(this.bankRoll);
+    }
+
+    const fovRush = this.calmMode ? 0 : Math.min(9.5, this.camSpeed * 11.0);
+    const targetFov =
+      a.fov +
+      (b.fov - a.fov) * smoothT +
+      fovRush +
+      this.solarSystemBlend * 1.5 +
+      this.holdCharge * 8.0 * (1 - this.explorerBlend);
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
       this.camera.fov += (targetFov - this.camera.fov) * 0.12;
       this.camera.updateProjectionMatrix();
@@ -1179,8 +1253,6 @@ export class BigBangEngine {
       return;
     }
 
-    this.solarClusterGroup.scale.setScalar(Math.max(0.001, visibility));
-
     const clusterSet = this.solarClusterSets.get(this.activeGalaxyId);
     if (!clusterSet) return;
 
@@ -1189,10 +1261,16 @@ export class BigBangEngine {
     const worldVec = new THREE.Vector3();
     const projected: ProjectedNode[] = [];
     const motionScale = this.calmMode ? 0.25 : 1.0;
+    const starScale = Math.max(0.001, visibility);
 
     clusterSet.entries.forEach(({ group, coreMesh, coronaMesh, satellites, config }, idx) => {
       const floatY = Math.sin(t * 0.55 + idx * 1.9) * 0.14 * motionScale;
-      group.position.set(config.position[0], config.position[1] + floatY, config.position[2]);
+      group.position.set(
+        config.position[0] * 0.72,
+        config.position[1] * 0.72 + floatY,
+        config.position[2] * 0.72
+      );
+      group.scale.setScalar(starScale);
 
       const coreMat = coreMesh.material as THREE.ShaderMaterial;
       if (coreMat.uniforms?.uTime) coreMat.uniforms.uTime.value = t + idx * 2.5;
@@ -1227,6 +1305,7 @@ export class BigBangEngine {
     void p;
     const visibility = this.solarSystemBlend;
 
+    this.solarSystemRoot.visible = visibility > 0.01;
     this.starGroup.visible = visibility > 0.01;
     this.solarGroup.visible = visibility > 0.02;
 
@@ -1263,6 +1342,7 @@ export class BigBangEngine {
 
     const orbitSpeed = this.calmMode ? 0.012 : 0.045;
     const worldVec = new THREE.Vector3();
+    const sunWorld = this.solarSystemRoot.position;
     const projected: ProjectedNode[] = [];
 
     activeSet.entries.forEach(({ group, uniforms, mat, config }) => {
@@ -1289,7 +1369,7 @@ export class BigBangEngine {
       group.getWorldPosition(worldVec);
       const toPlanet = worldVec.clone().sub(this.camera.position);
       const planetDist = toPlanet.length() || 1;
-      const toSun = this.camera.position.clone().negate();
+      const toSun = sunWorld.clone().sub(this.camera.position);
       const sunDistSq = toSun.lengthSq();
       const projLen = toSun.dot(toPlanet) / planetDist;
       const closestToSunSq = Math.max(0, sunDistSq - projLen * projLen);
@@ -1306,10 +1386,10 @@ export class BigBangEngine {
       });
     });
 
-    // Dynamic CubeCamera reflection capture from the Solar Center every 4th frame
+    // Dynamic CubeCamera reflection capture from this Star's real world center every 4th frame
     if (!this.calmMode && this.frameIndex % 4 === 0 && visibility > 0.4) {
       this.solarGroup.visible = false;
-      this.cubeCamera.position.set(0, 0, 0);
+      this.cubeCamera.position.copy(sunWorld);
       this.cubeCamera.update(this.renderer, this.scene);
       this.solarGroup.visible = true;
     }
@@ -1359,7 +1439,26 @@ export class BigBangEngine {
       }
     }
 
+    const prev = this.hoveredTarget;
+    const sameHover =
+      prev?.kind === nextHover?.kind &&
+      (prev === null ||
+        nextHover === null ||
+        (prev.kind === 'galaxy' && nextHover.kind === 'galaxy' && prev.id === nextHover.id) ||
+        (prev.kind === 'system' &&
+          nextHover.kind === 'system' &&
+          prev.galaxyId === nextHover.galaxyId &&
+          prev.systemId === nextHover.systemId) ||
+        (prev.kind === 'planet' &&
+          nextHover.kind === 'planet' &&
+          prev.galaxyId === nextHover.galaxyId &&
+          prev.systemId === nextHover.systemId &&
+          prev.planetId === nextHover.planetId));
+
     this.hoveredTarget = nextHover;
+    if (!sameHover) {
+      this.options.onHoverChange?.(nextHover);
+    }
     if (!this.isRightDragging) {
       this.renderer.domElement.style.cursor = nextHover ? 'pointer' : 'default';
     }
@@ -1372,20 +1471,16 @@ export class BigBangEngine {
 
     // Smooth inertial scroll & flight warp streaks during rapid travel
     const prevProgress = this.currentProgress;
-    const prevExplorer = this.explorerBlend;
     this.currentProgress += (this.targetProgress - this.currentProgress) * 0.075;
 
     const targetCluster = this.explorerGalaxyId && !this.explorerSystemId ? 1.0 : 0.0;
     const targetSolar = this.explorerGalaxyId && this.explorerSystemId ? 1.0 : 0.0;
-    const clusterLerp = targetCluster < this.galaxyClusterBlend ? 0.26 : 0.1;
+    const clusterLerp = targetCluster < this.galaxyClusterBlend ? 0.22 : 0.085;
     this.galaxyClusterBlend += (targetCluster - this.galaxyClusterBlend) * clusterLerp;
-    this.solarSystemBlend += (targetSolar - this.solarSystemBlend) * 0.11;
+    this.solarSystemBlend += (targetSolar - this.solarSystemBlend) * 0.095;
     this.explorerBlend = Math.min(1.0, Math.max(this.galaxyClusterBlend, this.solarSystemBlend));
 
     const scrollDelta = Math.abs(this.currentProgress - prevProgress);
-    const diveDelta = Math.abs(this.explorerBlend - prevExplorer);
-    const rawWarp = Math.min(1.0, (scrollDelta * 95.0 + diveDelta * 18.0) * (this.calmMode ? 0 : 1));
-    this.warpIntensity += (rawWarp - this.warpIntensity) * 0.14;
 
     this.smoothMouse.lerp(this.mouse, 0.14);
     this.orbitYaw += (this.targetOrbitYaw - this.orbitYaw) * 0.12;
@@ -1395,6 +1490,7 @@ export class BigBangEngine {
     this.holdCharge += (targetHold - this.holdCharge) * 0.08;
     this.releaseBurst *= 0.91;
 
+    this.particlePoints.visible = this.explorerBlend < 0.96;
     this.particleMaterial.uniforms.uTime.value = t;
     this.particleMaterial.uniforms.uProgress.value = this.currentProgress;
     this.particleMaterial.uniforms.uExplorerBlend.value = this.explorerBlend;
@@ -1411,6 +1507,12 @@ export class BigBangEngine {
     this.crunchCoreMesh.scale.setScalar(0.6 + this.holdCharge * 1.4);
 
     this.updateCamera(this.currentProgress, t);
+
+    const rawWarp = Math.min(
+      1.0,
+      (scrollDelta * 95.0 + Math.max(0, this.camSpeed - 0.08) * 0.95) * (this.calmMode ? 0 : 1)
+    );
+    this.warpIntensity += (rawWarp - this.warpIntensity) * 0.18;
 
     // Center Star shader billboard: visible cleanly at Hero Singularity (0%) and Big Crunch, always facing camera
     const heroStarVis = (1 - THREE.MathUtils.smoothstep(this.currentProgress, 0.01, 0.11)) * (1 - this.explorerBlend);
@@ -1430,13 +1532,18 @@ export class BigBangEngine {
       this.currentProgress,
       new THREE.Vector2(this.orbitYaw * 0.6, this.orbitPitch * 0.6),
       this.camera.position,
-      this.warpIntensity
+      this.warpIntensity,
+      this.explorerBlend
     );
 
-    const galaxyFormation = THREE.MathUtils.smoothstep(this.currentProgress, 0.12, 0.25);
+    const galaxyFormation = Math.max(
+      THREE.MathUtils.smoothstep(this.currentProgress, 0.12, 0.25),
+      this.explorerBlend
+    );
     const galaxyVisibility =
       (1 - THREE.MathUtils.smoothstep(this.currentProgress, 0.54, 0.65)) *
-      (1 - this.explorerBlend);
+      (1 - this.solarSystemBlend * 0.92) *
+      (1 - this.galaxyClusterBlend * 0.45);
     this.galaxyField.update(t, galaxyFormation, galaxyVisibility);
 
     this.updateRaycasting();

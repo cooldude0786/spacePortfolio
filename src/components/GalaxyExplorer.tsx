@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown, ChevronUp } from 'lucide-react';
 import { GALAXIES, type GalaxyConfig, type GalaxyId } from '../data/portfolio';
+import type { HoverTarget } from '../webgl/BigBangEngine';
 
 interface GalaxyExplorerProps {
   galaxy: GalaxyConfig;
@@ -11,6 +12,7 @@ interface GalaxyExplorerProps {
   onSelectPlanet: (planetId: string) => void;
   onSwitchGalaxy: (galaxyId: GalaxyId) => void;
   onClose: () => void;
+  onHoverTarget?: (target: HoverTarget) => void;
 }
 
 export function GalaxyExplorer({
@@ -22,6 +24,7 @@ export function GalaxyExplorer({
   onSelectPlanet,
   onSwitchGalaxy,
   onClose,
+  onHoverTarget,
 }: GalaxyExplorerProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -150,7 +153,10 @@ export function GalaxyExplorer({
 
       {/* LEVEL 3/4 ONLY: Slim Collapsible Right-Side Telemetry Inspector (opens on demand) */}
       {activeSystem && activePlanet && drawerOpen && (
-        <aside className="pointer-events-auto self-end my-auto w-full sm:w-[330px] border border-white/15 bg-[#020208]/82 backdrop-blur-md p-3.5 max-h-[58vh] overflow-y-auto overflow-x-hidden relative">
+        <aside
+          data-scroll-panel="true"
+          className="pointer-events-auto self-end my-auto w-full sm:w-[330px] border border-white/15 bg-[#020208]/82 backdrop-blur-md p-3.5 max-h-[58vh] overflow-y-auto overflow-x-hidden relative"
+        >
           <span className="pointer-events-none absolute -top-px -left-px h-2 w-2 border-t border-l border-white/60" />
           <span className="pointer-events-none absolute -top-px -right-px h-2 w-2 border-t border-r border-white/60" />
           <span className="pointer-events-none absolute -bottom-px -left-px h-2 w-2 border-b border-l border-white/60" />
@@ -256,6 +262,9 @@ export function GalaxyExplorer({
               </div>
               <div className="mt-0.5 text-xs text-white/90 font-medium">{galaxy.name}</div>
               <p className="text-[11px] text-[#A1A1AA] line-clamp-1">{galaxy.subtitle}</p>
+              <div className="mt-0.5 hidden sm:block font-mono-hud text-[8.5px] tracking-[0.16em] text-white/45">
+                HOVER STAR + SCROLL ↓ TO ENTER · SCROLL ↑ FOR UNIVERSE
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
@@ -263,6 +272,8 @@ export function GalaxyExplorer({
                 <button
                   key={sys.id}
                   onClick={() => onSelectSystem(sys.id)}
+                  onPointerEnter={() => onHoverTarget?.({ kind: 'system', galaxyId: galaxy.id, systemId: sys.id })}
+                  onPointerLeave={() => onHoverTarget?.(null)}
                   className="group relative border border-white/15 bg-[#020208]/75 backdrop-blur-md px-3 py-1.5 hover:border-white/60 hover:bg-white/[0.06] transition-all cursor-pointer flex items-center gap-2"
                 >
                   <span
@@ -280,7 +291,7 @@ export function GalaxyExplorer({
                   {/* Hover Preview Tooltip above strip */}
                   <div className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-150 absolute bottom-full right-0 mb-2 w-60 border border-white/15 bg-[#020208]/95 p-2.5 text-left hidden sm:block">
                     <div className="font-mono-hud text-[9px] tracking-[0.15em]" style={{ color: sys.color }}>
-                      {sys.role}
+                      {sys.role} · SCROLL ↓ OR CLICK
                     </div>
                     <p className="mt-1 text-[11px] text-[#A1A1AA] leading-snug line-clamp-2">
                       {sys.tagline}
@@ -306,6 +317,9 @@ export function GalaxyExplorer({
                     ? `${activePlanet.moons[0].impact} · ${activePlanet.tagline}`
                     : activePlanet.tagline}
                 </p>
+                <div className="mt-0.5 hidden sm:block font-mono-hud text-[8.5px] tracking-[0.16em] text-white/45">
+                  SCROLL ↑ TO ZOOM OUT TO {galaxy.name}
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
@@ -315,6 +329,15 @@ export function GalaxyExplorer({
                     <button
                       key={planet.id}
                       onClick={() => onSelectPlanet(planet.id)}
+                      onPointerEnter={() =>
+                        onHoverTarget?.({
+                          kind: 'planet',
+                          galaxyId: galaxy.id,
+                          systemId: activeSystem.id,
+                          planetId: planet.id,
+                        })
+                      }
+                      onPointerLeave={() => onHoverTarget?.(null)}
                       className={`group relative flex items-center gap-1.5 border px-2.5 py-1.5 font-mono-hud text-[10px] tracking-[0.12em] transition-colors cursor-pointer ${
                         isSelected
                           ? 'border-white bg-white text-[#020208] font-semibold'

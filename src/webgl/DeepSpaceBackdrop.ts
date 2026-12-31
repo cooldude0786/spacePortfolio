@@ -22,6 +22,7 @@ const starVertexShader = /* glsl */ `
   uniform float uPixelRatio;
   uniform float uCalm;
   uniform float uWarp;
+  uniform float uDim;
   uniform float uStarMode; // 0 = pinpoint, 1 = soft halo, 2 = JWST 6-spike bright star
   uniform vec2 uParallax;
   uniform float uScrollZ;
@@ -61,7 +62,7 @@ const starVertexShader = /* glsl */ `
     vDirScreen = normalize(ndc + vec2(0.0001));
     vWarp = warpStrength * motion;
     vColor = aColor;
-    vAlpha = aBrightness * twinkle;
+    vAlpha = aBrightness * twinkle * uDim;
     vMode = uStarMode;
     vRot = aPhase * 0.35;
   }
@@ -459,6 +460,7 @@ export class DeepSpaceBackdrop {
           uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
           uCalm: { value: 0 },
           uWarp: { value: 0 },
+          uDim: { value: 1.0 },
           uStarMode: { value: modeValue },
           uParallax: { value: new THREE.Vector2(0, 0) },
           uScrollZ: { value: 0 },
@@ -582,15 +584,31 @@ export class DeepSpaceBackdrop {
     });
   }
 
-  public update(time: number, progress: number, orbit: THREE.Vector2, cameraPos: THREE.Vector3, warp = 0) {
+  public update(
+    time: number,
+    progress: number,
+    orbit: THREE.Vector2,
+    cameraPos: THREE.Vector3,
+    warp = 0,
+    explorerBlend = 0
+  ) {
     this.group.position.set(cameraPos.x * 0.25, cameraPos.y * 0.25, cameraPos.z * 0.25);
     this.milkyWayMat.uniforms.uTime.value = time;
 
     const factor = this.calmMode ? 0.15 : 1.0;
+    const cleanWarp = this.calmMode || warp < 0.05 ? 0 : warp * (1 - explorerBlend * 0.85);
 
     this.starMaterials.forEach(({ mat, spec }) => {
       mat.uniforms.uTime.value = time;
-      mat.uniforms.uWarp.value = this.calmMode ? 0 : warp;
+      mat.uniforms.uWarp.value = cleanWarp;
+      // Quiet down dense pinpoint starfield inside Solar System / Explorer so planets stay clean
+      const targetDim =
+        spec.mode === 'pinpoint'
+          ? spec.minRadius < 30
+            ? 0.22
+            : 0.48
+          : 0.65;
+      mat.uniforms.uDim.value = 1 - (1 - targetDim) * explorerBlend;
       mat.uniforms.uParallax.value.set(
         -orbit.x * spec.parallaxStrength * factor,
         -orbit.y * spec.parallaxStrength * 0.7 * factor

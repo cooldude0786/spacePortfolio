@@ -12,7 +12,7 @@ import {
   STORY_BEATS,
   type GalaxyId,
 } from './data/portfolio';
-import { BigBangEngine, type ProjectedNode } from './webgl/BigBangEngine';
+import { BigBangEngine, type HoverTarget, type ProjectedNode } from './webgl/BigBangEngine';
 import { Preloader } from './components/Preloader';
 import { GalaxyExplorer } from './components/GalaxyExplorer';
 import { PolaroidArt } from './components/PolaroidArt';
@@ -71,12 +71,26 @@ export default function App() {
   const [activeSystemId, setActiveSystemId] = useState<string | null>(initialRoute.systemId);
   const [activePlanetId, setActivePlanetId] = useState<string | null>(initialRoute.planetId);
 
+  const raycastHoverRef = useRef<HoverTarget>(null);
+  const uiHoverRef = useRef<HoverTarget>(null);
+  const [hoveredTarget, setHoveredTarget] = useState<HoverTarget>(null);
+  const zoomAccumRef = useRef(0);
+  const zoomCooldownUntilRef = useRef(0);
+  const lastWheelTsRef = useRef(0);
+
+  const setUiHover = useCallback((target: HoverTarget) => {
+    uiHoverRef.current = target;
+    setHoveredTarget(target ?? raycastHoverRef.current);
+  }, []);
+
   const [isHoldingCrunch, setIsHoldingCrunch] = useState(false);
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [inquirySent, setInquirySent] = useState(false);
 
   const openGalaxy = useCallback((galaxyId: GalaxyId, systemId?: string | null, planetId?: string | null) => {
     const galaxy = GALAXIES.find((g) => g.id === galaxyId) ?? GALAXIES[0];
+    uiHoverRef.current = null;
+    setHoveredTarget(null);
     if (!systemId) {
       setActiveGalaxyId(galaxy.id);
       setActiveSystemId(null);
@@ -95,12 +109,16 @@ export default function App() {
 
   const exitSystem = useCallback(() => {
     if (!activeGalaxyId) return;
+    uiHoverRef.current = null;
+    setHoveredTarget(null);
     setActiveSystemId(null);
     setActivePlanetId(null);
     window.history.replaceState(null, '', `#/galaxy/${activeGalaxyId}`);
   }, [activeGalaxyId]);
 
   const closeGalaxy = useCallback(() => {
+    uiHoverRef.current = null;
+    setHoveredTarget(null);
     setActiveGalaxyId(null);
     setActiveSystemId(null);
     setActivePlanetId(null);
@@ -120,6 +138,10 @@ export default function App() {
       onGalaxiesProject: (projected) => setProjectedGalaxies(projected),
       onSolarSystemsProject: (projected) => setProjectedSolarSystems(projected),
       onPlanetsProject: (projected) => setProjectedPlanets(projected),
+      onHoverChange: (target) => {
+        raycastHoverRef.current = target;
+        setHoveredTarget(uiHoverRef.current ?? target);
+      },
     });
 
     engineRef.current = engine;
@@ -129,6 +151,90 @@ export default function App() {
       engineRef.current = null;
     };
   }, [openGalaxy]);
+
+  // Option A: Hover-Target Wheel Zoom In / Out (normal page scroll stays free on empty space)
+  useEffect(() => {
+    const onWheel = (e: WheelEvent) => {
+      const now = performance.now();
+      if (now - lastWheelTsRef.current > 260) {
+        zoomAccumRef.current = 0;
+      }
+      lastWheelTsRef.current = now;
+
+      // Let expanded telemetry drawer scroll natively when hovered
+      const scrollPanel = (e.target as HTMLElement | null)?.closest('[data-scroll-panel="true"]') as HTMLElement | null;
+      if (scrollPanel) {
+        const canScrollDown = scrollPanel.scrollTop + scrollPanel.clientHeight < scrollPanel.scrollHeight - 2;
+        const canScrollUp = scrollPanel.scrollTop > 2;
+        if ((e.deltaY > 0 && canScrollDown) || (e.deltaY < 0 && canScrollUp)) {
+          return;
+        }
+      }
+
+      if (now < zoomCooldownUntilRef.current) {
+        if (activeGalaxyId) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+        return;
+      }
+
+      const hover = uiHoverRef.current ?? raycastHoverRef.current;
+
+      // Level 1 Universe: Scroll DOWN while hovering a Galaxy -> zoom into its Solar Systems
+      if (!activeGalaxyId) {
+        if (hover?.kind === 'galaxy' && e.deltaY > 0) {
+          e.preventDefault();
+          e.stopPropagation();
+          zoomAccumRef.current = Math.max(0, zoomAccumRef.current) + e.deltaY;
+          if (zoomAccumRef.current >= 75) {
+            zoomAccumRef.current = 0;
+            zoomCooldownUntilRef.current = now + 520;
+            openGalaxy(hover.id);
+          }
+        }
+        return;
+      }
+
+      // Inside Level 2 (Solar Systems) or Level 3/4 (Selected Solar System): wheel controls cosmic depth
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (Math.sign(e.deltaY) !== Math.sign(zoomAccumRef.current) && zoomAccumRef.current !== 0) {
+        zoomAccumRef.current = 0;
+      }
+      zoomAccumRef.current += e.deltaY;
+
+      if (!activeSystemId) {
+        if (zoomAccumRef.current >= 70 && hover?.kind === 'system') {
+          zoomAccumRef.current = 0;
+          zoomCooldownUntilRef.current = now + 520;
+          openGalaxy(hover.galaxyId, hover.systemId);
+        } else if (zoomAccumRef.current <= -85) {
+          zoomAccumRef.current = 0;
+          zoomCooldownUntilRef.current = now + 520;
+          closeGalaxy();
+        }
+      } else {
+        if (zoomAccumRef.current <= -85) {
+          zoomAccumRef.current = 0;
+          zoomCooldownUntilRef.current = now + 520;
+          exitSystem();
+        } else if (
+          zoomAccumRef.current >= 65 &&
+          hover?.kind === 'planet' &&
+          hover.planetId !== activePlanetId
+        ) {
+          zoomAccumRef.current = 0;
+          zoomCooldownUntilRef.current = now + 380;
+          openGalaxy(hover.galaxyId, hover.systemId, hover.planetId);
+        }
+      }
+    };
+
+    window.addEventListener('wheel', onWheel, { passive: false, capture: true });
+    return () => window.removeEventListener('wheel', onWheel, { capture: true });
+  }, [activeGalaxyId, activeSystemId, activePlanetId, openGalaxy, exitSystem, closeGalaxy]);
 
   // Listen for OS prefers-reduced-motion changes
   useEffect(() => {
@@ -397,17 +503,26 @@ export default function App() {
               const proj = visibleGalaxies.find((v) => v.id === c.id);
               const g = GALAXIES.find((item) => item.id === c.id);
               if (!proj || !g) return null;
-              const r = isCompactViewport ? 5 : 6;
+              const isHov = hoveredTarget?.kind === 'galaxy' && hoveredTarget.id === g.id;
+              const r = isCompactViewport ? 5 : isHov ? 9 : 6;
               return (
                 <g key={g.id} opacity={Math.min(1, proj.scale)}>
                   {/* Open target reticle leaving galactic core unobstructed */}
-                  <circle cx={c.targetX} cy={c.targetY} r={r} fill="none" stroke={g.color} strokeWidth="1" opacity="0.85" />
+                  <circle
+                    cx={c.targetX}
+                    cy={c.targetY}
+                    r={r}
+                    fill="none"
+                    stroke={g.color}
+                    strokeWidth={isHov ? '1.5' : '1'}
+                    opacity={isHov ? '1' : '0.85'}
+                  />
                   <line x1={c.targetX - r - 4} y1={c.targetY} x2={c.targetX - r + 1} y2={c.targetY} stroke={g.color} strokeWidth="1" />
                   <line x1={c.targetX + r - 1} y1={c.targetY} x2={c.targetX + r + 4} y2={c.targetY} stroke={g.color} strokeWidth="1" />
                   <polyline
                     points={`${c.targetX},${c.targetY} ${c.elbowX},${c.elbowY} ${c.labelX},${c.labelY}`}
                     fill="none"
-                    stroke="rgba(244,244,246,0.42)"
+                    stroke={isHov ? 'rgba(255,255,255,0.78)' : 'rgba(244,244,246,0.42)'}
                     strokeWidth="1"
                   />
                   <circle cx={c.elbowX} cy={c.elbowY} r="1.5" fill="rgba(244,244,246,0.65)" />
@@ -420,26 +535,35 @@ export default function App() {
             const g = GALAXIES.find((item) => item.id === c.id);
             if (!g) return null;
             const isLeft = c.align === 'left';
+            const isHov = hoveredTarget?.kind === 'galaxy' && hoveredTarget.id === g.id;
             return (
               <button
                 key={g.id}
                 onClick={() => openGalaxy(g.id)}
+                onPointerEnter={() => setUiHover({ kind: 'galaxy', id: g.id })}
+                onPointerLeave={() => setUiHover(null)}
                 style={{
                   transform: `translate3d(${c.labelX}px, ${c.labelY}px, 0) translate(${isLeft ? '6px' : 'calc(-100% - 6px)'}, -50%)`,
                 }}
-                className={`pointer-events-auto group absolute top-0 left-0 cursor-pointer border-white/25 py-0.5 transition-colors hover:border-white/75 ${
+                className={`pointer-events-auto group absolute top-0 left-0 cursor-pointer py-0.5 transition-colors ${
                   isLeft ? 'border-l pl-2 text-left' : 'border-r pr-2 text-right'
-                }`}
+                } ${isHov ? 'border-white' : 'border-white/25 hover:border-white/75'}`}
               >
                 <div className={`flex items-center gap-1.5 font-mono-hud text-[10px] tracking-[0.2em] ${isLeft ? '' : 'justify-end'}`}>
                   <span style={{ color: g.color }}>{g.index}</span>
-                  <span className="font-semibold text-white group-hover:underline">{g.name}</span>
+                  <span className={`font-semibold text-white ${isHov ? 'underline' : 'group-hover:underline'}`}>
+                    {g.name}
+                  </span>
                 </div>
                 <div className="font-mono-hud text-[8.5px] tracking-[0.14em] text-[#71717A] uppercase">
                   {g.morphology} · {(g.starCount / 1000).toFixed(0)}K STARS
                 </div>
-                <div className="mt-0.5 max-h-0 overflow-hidden opacity-0 group-hover:max-h-8 group-hover:opacity-100 transition-all duration-200 font-mono-hud text-[9px] tracking-[0.12em] text-white/85 whitespace-nowrap">
-                  {g.shortLabel} · ENTER ↗
+                <div
+                  className={`mt-0.5 overflow-hidden transition-all duration-200 font-mono-hud text-[9px] tracking-[0.12em] text-white/90 whitespace-nowrap ${
+                    isHov ? 'max-h-8 opacity-100' : 'max-h-0 opacity-0 group-hover:max-h-8 group-hover:opacity-100'
+                  }`}
+                >
+                  SCROLL ↓ TO ENTER · CLICK ↗
                 </div>
               </button>
             );
@@ -455,13 +579,21 @@ export default function App() {
               const proj = visibleSolarSystems.find((v) => v.id === c.id);
               const sys = activeGalaxyConfig.solarSystems.find((s) => s.id === c.id);
               if (!proj || !sys) return null;
+              const isHov = hoveredTarget?.kind === 'system' && hoveredTarget.systemId === sys.id;
               return (
                 <g key={sys.id} opacity={Math.min(1, proj.scale)}>
-                  <circle cx={c.targetX} cy={c.targetY} r="5.5" fill="none" stroke={sys.color} strokeWidth="1" />
+                  <circle
+                    cx={c.targetX}
+                    cy={c.targetY}
+                    r={isHov ? '8' : '5.5'}
+                    fill="none"
+                    stroke={sys.color}
+                    strokeWidth={isHov ? '1.5' : '1'}
+                  />
                   <polyline
                     points={`${c.targetX},${c.targetY} ${c.elbowX},${c.elbowY} ${c.labelX},${c.labelY}`}
                     fill="none"
-                    stroke="rgba(244,244,246,0.45)"
+                    stroke={isHov ? 'rgba(255,255,255,0.82)' : 'rgba(244,244,246,0.45)'}
                     strokeWidth="1"
                   />
                   <circle cx={c.elbowX} cy={c.elbowY} r="1.5" fill="rgba(244,244,246,0.68)" />
@@ -474,26 +606,37 @@ export default function App() {
             const sys = activeGalaxyConfig.solarSystems.find((s) => s.id === c.id);
             if (!sys) return null;
             const isLeft = c.align === 'left';
+            const isHov = hoveredTarget?.kind === 'system' && hoveredTarget.systemId === sys.id;
             return (
               <button
                 key={sys.id}
                 onClick={() => openGalaxy(activeGalaxyConfig.id, sys.id)}
+                onPointerEnter={() =>
+                  setUiHover({ kind: 'system', galaxyId: activeGalaxyConfig.id, systemId: sys.id })
+                }
+                onPointerLeave={() => setUiHover(null)}
                 style={{
                   transform: `translate3d(${c.labelX}px, ${c.labelY}px, 0) translate(${isLeft ? '6px' : 'calc(-100% - 6px)'}, -50%)`,
                 }}
-                className={`pointer-events-auto group absolute top-0 left-0 cursor-pointer bg-[#020208]/75 backdrop-blur-[2px] border-white/25 py-0.5 hover:border-white/75 ${
+                className={`pointer-events-auto group absolute top-0 left-0 cursor-pointer bg-[#020208]/75 backdrop-blur-[2px] py-0.5 ${
                   isLeft ? 'border-l pl-2 pr-1.5 text-left' : 'border-r pr-2 pl-1.5 text-right'
-                }`}
+                } ${isHov ? 'border-white' : 'border-white/25 hover:border-white/75'}`}
               >
                 <div className={`flex items-center gap-1.5 font-mono-hud text-[10px] tracking-[0.18em] ${isLeft ? '' : 'justify-end'}`}>
                   <span style={{ color: sys.color }}>{sys.index}</span>
-                  <span className="font-semibold text-white group-hover:underline">{sys.name}</span>
+                  <span className={`font-semibold text-white ${isHov ? 'underline' : 'group-hover:underline'}`}>
+                    {sys.name}
+                  </span>
                 </div>
                 <div className="font-mono-hud text-[8.5px] tracking-[0.14em] text-[#A1A1AA]">
                   SOLAR SYSTEM · {sys.planets.length} PLANETS
                 </div>
-                <div className="max-h-0 overflow-hidden opacity-0 group-hover:max-h-8 group-hover:opacity-100 transition-all duration-200 font-mono-hud text-[8.5px] text-white/85 whitespace-nowrap">
-                  {sys.role} · ENTER ↗
+                <div
+                  className={`overflow-hidden transition-all duration-200 font-mono-hud text-[8.5px] text-white/90 whitespace-nowrap ${
+                    isHov ? 'max-h-8 opacity-100' : 'max-h-0 opacity-0 group-hover:max-h-8 group-hover:opacity-100'
+                  }`}
+                >
+                  SCROLL ↓ TO ENTER · CLICK ↗
                 </div>
               </button>
             );
@@ -540,6 +683,15 @@ export default function App() {
               <button
                 key={cfg.id}
                 onClick={() => openGalaxy(activeGalaxyConfig.id, activeSystemConfig.id, cfg.id)}
+                onPointerEnter={() =>
+                  setUiHover({
+                    kind: 'planet',
+                    galaxyId: activeGalaxyConfig.id,
+                    systemId: activeSystemConfig.id,
+                    planetId: cfg.id,
+                  })
+                }
+                onPointerLeave={() => setUiHover(null)}
                 style={{
                   transform: `translate3d(${c.labelX}px, ${c.labelY}px, 0) translate(${isLeft ? '5px' : 'calc(-100% - 5px)'}, -50%)`,
                 }}
@@ -580,7 +732,9 @@ export default function App() {
       {/* Subtle Orbit Telemetry Hint */}
       {showOrbitHint && (
         <div className="fixed bottom-5 right-6 z-30 pointer-events-none hidden sm:block font-mono-hud text-[9px] tracking-[0.2em] text-white/45">
-          RMB-DRAG ORBIT · CLICK NODE
+          {hoveredTarget?.kind === 'galaxy'
+            ? 'SCROLL ↓ TO ZOOM INTO GALAXY · CLICK TO OPEN'
+            : 'HOVER NODE + SCROLL ↓ TO DIVE · RMB-DRAG ORBIT'}
         </div>
       )}
 
@@ -1043,6 +1197,7 @@ export default function App() {
           }
           onSwitchGalaxy={(galaxyId) => openGalaxy(galaxyId)}
           onClose={closeGalaxy}
+          onHoverTarget={setUiHover}
         />
       )}
     </div>
